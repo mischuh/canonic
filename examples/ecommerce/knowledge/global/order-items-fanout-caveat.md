@@ -8,7 +8,7 @@ sl_refs:
 usage_mode: caveat
 meta:
   provenance: human_curated
-  last_validated_at: "2026-10-16T00:00:00Z"
+  last_validated_at: "2026-12-02T00:00:00Z"
   bound_fingerprints:
     "warehouse_pg.order_items.units_sold": "sha256:f9d568fe8feca201b8e8fde76b4f72941550591233aeba42d91614b90f6aeb6b"
     "warehouse_pg.order_items.line_revenue": "sha256:9fc157b77e889e06ce807110bb25f92de9e5e452ea32cd31bff7dc3daad3c980"
