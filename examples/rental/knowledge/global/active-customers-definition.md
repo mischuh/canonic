@@ -8,7 +8,7 @@ sl_refs:
 usage_mode: definition
 meta:
   provenance: human_curated
-  last_validated_at: "2026-10-16T00:00:00Z"
+  last_validated_at: "2026-12-02T00:00:00Z"
 ---
 
 **Active customers** is the count of distinct customers who have at least one non-cancelled rental.

@@ -5,7 +5,7 @@ sl_refs: [jaffle_duckdb.customers.customer_type]
 usage_mode: definition
 meta:
   provenance: human_curated
-  last_validated_at: "2026-10-16T00:00:00Z"
+  last_validated_at: "2026-12-02T00:00:00Z"
 ---
 
 The `customer_type` field on the `customers` table has two values:
