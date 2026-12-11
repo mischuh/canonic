@@ -6,7 +6,7 @@ sl_refs:
 usage_mode: definition
 meta:
   provenance: human_curated
-  last_validated_at: "2026-10-16T00:00:00Z"
+  last_validated_at: "2026-12-02T00:00:00Z"
 ---
 
 **Rental revenue** is the total amount collected from customers across all settled payment transactions.

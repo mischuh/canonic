@@ -5,7 +5,7 @@ sl_refs: [jaffle_duckdb.orders.revenue]
 usage_mode: definition
 meta:
   provenance: human_curated
-  last_validated_at: "2026-10-16T00:00:00Z"
+  last_validated_at: "2026-12-02T00:00:00Z"
 ---
 
 Revenue is calculated as the `amount` column on the `orders` table, which equals `subtotal + tax_paid`.
