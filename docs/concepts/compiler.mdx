@@ -103,7 +103,7 @@ A join can multiply rows relative to a measure's grain (one-to-many, many-to-man
 
 | `kind` | How it compiles |
 | --- | --- |
-| `single` (additive) | Deduplicate to the measure's own grain before summing across a fanout join. |
+| `single` (additive) | Deduplicate to the measure's own grain before summing across a fanout join. If the source declares no `grain`, a sum or count is refused with `FANOUT_UNSAFE`. `min` and `max` still work, because repeated rows do not change them. |
 | `ratio` / `weighted_avg` | Each component (itself another metric) is planned as an independent sub-query through the full pipeline, then combined with a divide step on the shared grain, never divided row-by-row. |
 | `semi_additive` | Sums normally over dimensions the query groups by, and collapses the non-additive dimension (e.g. `snapshot_date`) via a window function (`last`/`first`/`avg`/`min`/`max`) when the query doesn't group by it. |
 | `distinct_count` / `percentile` | Recomputed directly from base rows at the requested grain, never derived from a partial `count(distinct …)` or a combined quantile. |
