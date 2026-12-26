@@ -374,9 +374,9 @@ ISO week 5 runs from 26 January to 1 February and holds orders 6 and 7. Week 6 h
 
 Run as one statement over `order_items JOIN orders`, `COUNT(orders.order_id)` counts lines, not orders. On the coffeehouse data that is 295.00 / 9 = 32.78 for January instead of 59.00, the same wrong number the broken assertion above catches. The expression carries no additivity, so a consumer cannot know that numerator and denominator have to be aggregated separately.
 
-The other two cases do not have a place in the model either. A rule like "exclude refunds" lives in `ai_context` as prose, an instruction an agent may or may not follow, not a filter anyone enforces. And like dbt, the format has no way to assert a metric's result.
+The other two cases do not have a place in the core model either. A rule like "exclude refunds" lives in `ai_context` as prose, an instruction an agent may or may not follow, not a filter anyone enforces. The core model also has no way to assert a metric's result.
 
-canonic can import an Ossie model. It turns that expression into a `ratio` of two independently planned metrics, and flags plain averages with `avg_suggests_ratio` for review, so the import already avoids the trap.
+canonic can import an Ossie model in spec `0.1.x` or `0.2.0.dev0`. It turns that expression into a `ratio` of two independently planned metrics, and flags plain averages with `avg_suggests_ratio` for review, so the import already avoids the trap.
 
 ## What canonic does not do
 

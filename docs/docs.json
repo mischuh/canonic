@@ -92,6 +92,7 @@
         "group": "Compare",
         "pages": [
           "compare/overview",
+          "compare/context-layers",
           "compare/dbt-metricflow",
           "compare/cube",
           "compare/lookml-looker",
