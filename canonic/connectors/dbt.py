@@ -776,6 +776,8 @@ class DbtConnector(ConnectorBase):
             reason = "it names no base or conversion measure"
         elif not entity or None in columns:
             reason = f"entity {entity!r} is not declared on the semantic model of both measures"
+        elif not all(_COLUMN_NAME.fullmatch(str(c)) for c in columns):
+            reason = f"entity {entity!r} is an expression, not a column"
         elif any(m not in agg_time_dimensions for m in names):
             reason = "a measure has no agg_time_dimension"
         elif calculation not in {"conversion_rate", "conversions"}:
@@ -888,6 +890,10 @@ class DbtConnector(ConnectorBase):
                 ),
             )
         )
+
+
+#: An entity ``expr`` that names a column, as opposed to computing one.
+_COLUMN_NAME = re.compile(r"[A-Za-z_]\w*")
 
 
 #: The ``grain_to_date`` values a ``cumulative`` binding accepts.
