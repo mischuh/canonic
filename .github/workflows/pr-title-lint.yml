@@ -4,8 +4,11 @@ name: pr-title-lint
 # release-please parses. commitlint.yml only checks individual commits on the branch,
 # not the title, so a non-conventional title still slips through and release-please
 # silently skips the release (see PR #228).
+#
+# Uses pull_request, because GitHub blocks pull_request_target on public repositories by
+# default. Reading the title needs no elevated token.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, synchronize, reopened]
 
 permissions:
