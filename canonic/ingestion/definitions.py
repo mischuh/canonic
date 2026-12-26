@@ -331,10 +331,22 @@ class DefinitionIndex:
     def _place_join(
         self, definition: DefinitionEvidence, relations: dict[str, RelationSchema], label: str
     ) -> str | None:
-        """Only joins that state their predicate are drafted, others stay ignored."""
+        """Only joins that state their predicate are drafted, others are reported.
+
+        A join without one is no loss when a foreign key already covers its column.
+        """
         specs = [j for j in definition.joins if j.on]
         if not specs:
-            return None
+            covered = {
+                column
+                for ref in definition.references
+                if (schema := relations.get(_relation_key(ref))) is not None
+                for fk in schema.foreign_keys
+                for column in fk.columns
+            }
+            if definition.column in covered:
+                return None
+            return f"{label} names no table and key column to join to; declare the join by hand"
         for spec in specs:
             source, target = relations.get(spec.left), relations.get(spec.right)
             if source is None or target is None:
