@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.47.0](https://github.com/mischuh/canonic/compare/v0.46.5...v0.47.0) (2026-12-26)
+
+
+### Features
+
+* relicense canonic under apache 2.0 ([#555](https://github.com/mischuh/canonic/issues/555)) ([f43912a](https://github.com/mischuh/canonic/commit/f43912a159cce1b3c220b380999cde164d100eba))
+
+
+### Bug Fixes
+
+* **compiler:** count rows when a fanout is deduplicated without dimensions ([#570](https://github.com/mischuh/canonic/issues/570)) ([9999c87](https://github.com/mischuh/canonic/commit/9999c87225b1a0b4fa675b61dc94e4ceeb972772))
+* **dbt:** do not use a natural entity key as the grain ([#569](https://github.com/mischuh/canonic/issues/569)) ([1e35de8](https://github.com/mischuh/canonic/commit/1e35de8a76f833952c2deeee9f1401e0f42076cc))
+* **dbt:** draft joins from semantic model entities ([#566](https://github.com/mischuh/canonic/issues/566)) ([e8ba4ab](https://github.com/mischuh/canonic/commit/e8ba4abf72f077b86f8636982aa5032728d908d4))
+* **dbt:** keep ingest running when an entity key is an expression ([#564](https://github.com/mischuh/canonic/issues/564)) ([5546d20](https://github.com/mischuh/canonic/commit/5546d2016b31ae91300c2886a694291c1e2a9a8e))
+* **dbt:** keep the percentile value of percentile measures ([#571](https://github.com/mischuh/canonic/issues/571)) ([179c7f0](https://github.com/mischuh/canonic/commit/179c7f072b4975003906a3427590f9ca08c0f832))
+* **dbt:** support the dbt 1.12 metrics spec ([#561](https://github.com/mischuh/canonic/issues/561)) ([6b07ae4](https://github.com/mischuh/canonic/commit/6b07ae499f19be5688dba69279e14f8f693b5135))
+
+
+### Documentation
+
+* **compare:** refresh comparisons and add ktx and WrenAI ([#558](https://github.com/mischuh/canonic/issues/558)) ([f25137d](https://github.com/mischuh/canonic/commit/f25137d40a7e1539fe2913c2259e31682ab4c639))
+* describe the full dbt import and an empty grain ([#573](https://github.com/mischuh/canonic/issues/573)) ([b9379d5](https://github.com/mischuh/canonic/commit/b9379d5d75b582de03a92a8bfb2c6386ee389b75))
+
 ## [0.46.5](https://github.com/mischuh/canonic/compare/v0.46.4...v0.46.5) (2026-12-26)
 
 
