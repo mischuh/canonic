@@ -74,6 +74,8 @@ Each MetricFlow metric type maps to a binding candidate. The measure it reads is
 | `derived` | `derived` with MetricFlow's `expr` and `metrics` as `inputs`. An input with `offset_window` becomes an extra `offset` metric named `<input>_offset_<count>_<unit>` on the input measure's `agg_time_dimension`, which the `derived` metric reads |
 | `conversion` | `conversion`, with the entity column each semantic model declares, each measure's `agg_time_dimension` as its time, and `window`, `calculation` and `constant_properties` as written. A metric is proposed for each of the two measures |
 
+The [dbt 1.12 metrics spec](https://docs.getdbt.com/docs/build/latest-metrics-spec) has no measures. There, each `simple` metric is imported as a measure of the same name, plus its binding, and `cumulative` and `conversion` read their input metrics. A `simple` metric with a `filter` yields neither a measure nor a binding, because the measure would carry its name and return a different number. A model whose columns are listed without any `data_type` takes its schema from the live connection.
+
 A metric is skipped, with the reason logged, rather than proposed as a binding that would return another number, when:
 
 - the metric or one of its measures or inputs has a `filter`, which is Jinja over MetricFlow dimensions,
