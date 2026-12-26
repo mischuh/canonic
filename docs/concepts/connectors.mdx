@@ -64,6 +64,8 @@ A definition connector is its own connection entry (own `id`) but describes tabl
 
 Joins come from `foreign_key` constraints on model columns and from entities. A `foreign` entity joins every relation that declares an entity of the same name as `primary` or `unique`, as `many_to_one`. A `natural` entity is not a target, because its key repeats per validity period. An entity without a usable counterpart, or with an expression on either side, is reported as skipped unless a foreign key covers its column. Foreign keys the live connection declares are kept when a dbt model describes the same table.
 
+The grain comes from the `primary` and `unique` entities. A table with only a `natural` key holds one row per key and validity period, so its grain is that key plus the column marked `is_start` in `validity_params`. Without such a column the grain stays open.
+
 An entity key can be an expression, such as `order_id || '-' || line_number`. The grain is then the columns it reads, and the draft is marked for review. A key that cannot be reduced to columns of the relation, for example one with a window function, is reported as skipped and the grain stays open. This applies to `dbt` and `ossie`.
 
 #### dbt metric mapping

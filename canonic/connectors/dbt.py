@@ -62,9 +62,9 @@ _NON_ADDITIVE_AGGS: frozenset[str] = frozenset(
     {"average", "count_distinct", "median", "percentile", "percentile_cont", "percentile_disc"}
 )
 
-# dbt entity types a foreign entity can join to: one row per key. A ``natural`` key repeats
-# per validity period, so joining on it alone would multiply rows.
-_JOINABLE_KEY_TYPES: frozenset[str] = frozenset({"primary", "unique"})
+# dbt entity types with one row per key. A ``natural`` key is not one of them: it repeats per
+# validity period, so joining on it alone would multiply rows.
+_ROW_KEY_TYPES: frozenset[str] = frozenset({"primary", "unique"})
 
 # Normalized type mapping for dbt column data_type values (mirrors E2 §2.1).
 _DBT_TYPE_MAP: dict[str, str] = {
@@ -199,6 +199,37 @@ def _measure_entities(semantic_models: list[dict[str, Any]]) -> dict[str, dict[s
     return result
 
 
+def _entity_grain(sm: dict[str, Any]) -> list[str]:
+    """The keys that identify one row of a semantic model.
+
+    A ``natural`` key repeats per validity period, so it identifies a row only together with
+    the start of that period. Without one the grain is left open.
+    """
+    entities = sm.get("entities", [])
+
+    def keys(types: frozenset[str]) -> list[str]:
+        return [str(e.get("expr") or e.get("name", "")) for e in entities if e.get("type") in types]
+
+    if unique := keys(_ROW_KEY_TYPES):
+        return unique
+    natural = keys(frozenset({"natural"}))
+    if not natural:
+        return []
+    starts = [
+        str(d.get("expr") or d.get("name", ""))
+        for d in sm.get("dimensions", [])
+        if ((d.get("type_params") or {}).get("validity_params") or {}).get("is_start")
+    ]
+    if not starts:
+        logger.warning(
+            "dbt semantic model %r has a natural key but no dimension marked as the start of its "
+            "validity; grain left open",
+            sm.get("name", ""),
+        )
+        return []
+    return [*natural, *starts]
+
+
 def _key_entities(semantic_models: list[dict[str, Any]]) -> dict[str, dict[str, set[str]]]:
     """Entity name to the relations it is a key of, each with the key's expressions there."""
     result: dict[str, dict[str, set[str]]] = {}
@@ -206,7 +237,7 @@ def _key_entities(semantic_models: list[dict[str, Any]]) -> dict[str, dict[str, 
         relation = _semantic_model_relation(sm)
         for entity in sm.get("entities", []):
             name = str(entity.get("name", ""))
-            if relation and entity.get("type") in _JOINABLE_KEY_TYPES:
+            if relation and entity.get("type") in _ROW_KEY_TYPES:
                 exprs = result.setdefault(name, {}).setdefault(relation, set())
                 exprs.add(str(entity.get("expr") or name))
     return result
@@ -456,11 +487,7 @@ class DbtConnector(ConnectorBase):
         node_relation = _semantic_model_relation(sm)
 
         entities: list[dict[str, Any]] = sm.get("entities", [])
-        grain: list[str] = [
-            e.get("expr") or e.get("name", "")
-            for e in entities
-            if e.get("type") in ("primary", "natural", "unique")
-        ]
+        grain = _entity_grain(sm)
 
         # ENTITY definition (grain carrier)
         fp = _definition_fingerprint({"entity": sm_name, "entity_type": "entity", "grain": grain})
