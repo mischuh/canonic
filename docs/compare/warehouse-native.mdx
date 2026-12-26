@@ -5,7 +5,7 @@ description: "How Snowflake semantic views and Databricks metric views relate to
 
 More and more warehouses ship their own semantic objects. They are the closest neighbours of canonic in one respect: they live next to the data and are meant to be queried by agents. This page covers the two large ones, then gives short notes on four smaller tools.
 
-<Note>Last verified against the vendors' public documentation and project pages in October 2026. These products change quickly, so check the linked sources for the current state.</Note>
+<Note>Last verified against the vendors' public documentation and project pages in December 2026. These products change quickly, so check the linked sources for the current state.</Note>
 
 ## Snowflake semantic views
 
@@ -24,13 +24,13 @@ A metric view is a Unity Catalog object defined in YAML. It declares a source, d
 | Agent interface | Cortex Agents and the Cortex Analyst API | Genie Agents | MCP server, usable from any MCP client |
 | Who generates the SQL | Snowflake, from the definition | Databricks, from the definition | A deterministic compiler, with no LLM in the answer path |
 | How a metric rolls up | The aggregate in the metric definition | The aggregate in the measure definition | Fixed by the binding `kind`, recomputed from base rows at every grain |
-| Business rules | Filters in the definition, privileges on the object | Filters in the definition, Unity Catalog permissions | Guardrails attached to a source and applied to every measure on it |
-| Result metadata for the caller | Rows | Rows | Rows plus definition used, guardrails fired, freshness and a trust tier |
-| Authoring | Written by hand, with a Snowsight wizard | Written by hand, with a Catalog Explorer UI | Drafted from schema, manifests and usage evidence, applied as a reviewed diff |
+| Business rules | Filters in the definition, privileges on the object | Filters in the definition, Unity Catalog permissions | Guardrails attached to a source and applied to every compiled measure on it |
+| Result metadata for the caller | Rows in SQL, the Cortex Analyst API also reports which verified query it used | Rows | Rows plus definition used, guardrails fired, freshness and a trust tier |
+| Authoring | By hand or with the AI-assisted Semantic View Autopilot | By hand, in Catalog Explorer or with Genie Code | Drafted from schema, manifests and usage evidence, applied as a reviewed diff |
 
 Read the first two rows as the real trade-off. A warehouse-native object is the shortest path if you run on one warehouse and want its own agent to use it. canonic is the better fit when you run on several, want the rules and the review history in git, or want the same answer from any agent.
 
-canonic does not read Snowflake semantic views or Databricks metric views today. Its Snowflake and Databricks connectors read the warehouse schema, not those objects. If you already maintain either, the two can sit side by side. Bind the canonical definitions in canonic, use assertions to compare their numbers with what the warehouse-native object returns, and treat any difference as a definition to resolve.
+canonic does not read Snowflake semantic views or Databricks metric views today. Its Snowflake and Databricks connectors read the warehouse schema, not those objects. Snowflake can [export a semantic view as Ossie YAML](https://docs.snowflake.com/en/sql-reference/functions/system_read_ossie_yaml_from_semantic_view) (preview), which is a possible route into canonic that we have not tested. If you already maintain either, the two can sit side by side. Bind the canonical definitions in canonic, use assertions to compare their numbers with what the warehouse-native object returns, and treat any difference as a definition to resolve.
 
 ## Short notes on other tools
 
@@ -55,7 +55,8 @@ None of these entries is a verdict. Several are good choices if their shape fits
 ## Sources
 
 - Snowflake, [Overview of semantic views](https://docs.snowflake.com/en/user-guide/views-semantic/overview)
-- Databricks, [Unity Catalog metric views](https://docs.databricks.com/aws/en/metric-views)
+- Snowflake, [Semantic View Autopilot](https://docs.snowflake.com/en/user-guide/views-semantic/autopilot) and [verified queries](https://docs.snowflake.com/en/user-guide/views-semantic/verified-query-repository)
+- Databricks, [Unity Catalog metric views](https://docs.databricks.com/aws/en/uc-semantics/metric-views/) and [creating them](https://docs.databricks.com/aws/en/uc-semantics/metric-views/create)
 - Malloy, [project repository](https://github.com/malloydata/malloy)
 - Rill, [project repository](https://github.com/rilldata/rill)
 - Omni, [Modeling documentation](https://docs.omni.co/modeling)

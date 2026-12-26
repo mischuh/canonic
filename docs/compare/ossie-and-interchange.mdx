@@ -5,11 +5,13 @@ description: "Apache Ossie is a format for exchanging semantic models. canonic i
 
 Apache Ossie and canonic do not compete. Ossie describes a semantic model so that tools can exchange it. canonic runs a model, enforces rules on it and reports how far an answer can be trusted. canonic can import an Ossie model, and that is the intended way to use the two together.
 
-<Note>Last verified against the Apache Ossie project site in October 2026. The project is young and its specification is still changing.</Note>
+<Note>Last verified against the Apache Ossie project site in December 2026. The project is young. The current draft, `0.3.0.dev0`, is unreleased and changes the document structure.</Note>
 
 ## What each one is
 
-**Apache Ossie** is an effort to standardize how semantic metadata is exchanged, formerly known as Open Semantic Interchange. It is incubating at the Apache Software Foundation and licensed under Apache 2.0. A semantic model is a top-level container with datasets, fields, dimensions, relationships and metrics. Metrics can span datasets and carry expressions in one or more SQL dialects, and a model can carry `ai_context` with instructions for agents.
+**Apache Ossie** is an effort to standardize how semantic metadata is exchanged, formerly known as Open Semantic Interchange. It is incubating at the Apache Software Foundation and licensed under Apache 2.0. A semantic model describes datasets with their fields, relationships and metrics. Alongside the core model the project is working on an ontology layer with its own constraints and on query interfaces.
+
+dbt, Cube and Snowflake document Ossie import or export, partly as preview features and on different spec versions. Metrics can span datasets and carry expressions in one or more SQL dialects, and a model can carry `ai_context` with instructions for agents.
 
 **canonic** is a local-first context layer. It reads definitions from several places, including an Ossie model, and compiles queries against its own semantics, contracts and knowledge files.
 
@@ -21,13 +23,15 @@ Apache Ossie and canonic do not compete. Ossie describes a semantic model so tha
 | What a metric is | A SQL expression with a description and `ai_context` | A binding with a `kind` that decides how it compiles |
 | Who executes it | The consuming tool decides | canonic compiles it to SQL and runs it read-only |
 | Additivity | Not part of the expression, so a consumer has to infer it | Part of the measure, used by the compiler at every grain |
-| Business rules | Instructions in `ai_context` as prose | Guardrails the compiler enforces and reports on the answer |
-| Checking results | Not part of the format | Assertions on served metrics, run as a CI gate |
+| Business rules in the core model | Instructions in `ai_context` as prose | Guardrails the compiler enforces and reports on the answer |
+| Checking results | Not part of the core model | Assertions on served metrics, run as a CI gate |
 | Result metadata | Not applicable | Definition used, guardrails fired, freshness and a trust tier |
 
 None of that is a weakness of a format. A format that tried to carry execution semantics for every tool would stop being portable. The cost is that a portable metric loses what only an engine can decide. The [coffeehouse guide](/guides/coffeehouse#and-apache-ossie) shows a concrete example: an average order value written as `SUM(amount) / COUNT(order_id)` counts order lines on a line-grain table, and nothing in the expression says so.
 
 ## What canonic does with an Ossie model
+
+<Warning>canonic reads spec `0.1.x` and `0.2.0.dev0`. It rejects `0.3.0.dev0` documents, which also rename `expression.dialects` and `custom_extensions`.</Warning>
 
 The `ossie` connector reads Ossie files and drafts canonic semantics, bindings and knowledge pages from them. Ossie has no notion of a connection, so you name the target connection that holds the data.
 

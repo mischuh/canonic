@@ -1,0 +1,46 @@
+---
+title: "canonic, ktx and WrenAI"
+description: "How canonic differs from other open-source context layers for data agents."
+---
+
+ktx and WrenAI are the closest neighbours of canonic. All three give an agent definitions and business context next to a warehouse, and all three keep that context in files you can review. They differ in what they promise about the answer.
+
+<Note>Last verified against the projects' repositories and documentation in December 2026. "Not found" means not found in the pages reviewed, not proof that a feature does not exist. These projects move fast, so please [open an issue](https://github.com/mischuh/canonic/issues) if something is out of date.</Note>
+
+## What each one is
+
+**[ktx](https://github.com/Kaelio/ktx)** by Kaelio is an Apache 2.0 context layer. Semantic queries are planned and compiled to SQL, with handling for chasm traps and fanout. It can ingest from dbt, MetricFlow, LookML, Looker, Metabase, Sigma, Notion and query history.
+
+**[WrenAI](https://github.com/Canner/WrenAI)** by Canner is a context layer with an Apache 2.0 core and commercial cloud and enterprise offerings. The agent usually writes SQL against a semantic model, which the engine expands to the warehouse dialect. Cubes can also be queried by measure and dimension names. It lists more than 20 data sources.
+
+**canonic** compiles metric queries against definitions bound to a `kind`, applies guardrails and returns the answer with a trust tier.
+
+## Where they differ
+
+| | canonic | ktx | WrenAI |
+| --- | --- | --- | --- |
+| License | Apache 2.0 | Apache 2.0 | Apache 2.0 core, commercial editions |
+| Who writes the SQL | Compiler for metric queries, raw read-only SQL also possible | Compiler for semantic queries, raw read-only SQL also possible | Mostly the agent, expanded by the engine |
+| Turning raw SQL off | A role with `run_sql: false` | `query_policy: semantic-layer-only` per connection | Governed mode limits what SQL may do |
+| Rules on every query | Guardrails apply to every compiled query | No source-level mandatory filter found | Declared default rules are enforced in governed mode |
+| Answer metadata | Definition used, guardrails fired, freshness and a trust tier | SQL, query plan and warnings | Governed mode returns evidence about the checks that ran |
+| Checking metric values | Assertions on served metrics, run as a CI gate | Not found | Golden evals are not part of the open-source release |
+| Access control | Roles, tenant row scoping and column masking | No row-level security or roles found | Column deny list in governed mode, per-user accounts and audit are commercial |
+
+## When canonic fits
+
+canonic fits when a wrong number is expensive and you want to check the answer, not trust the agent. Guardrails need no special mode, every metric answer says how far it can be trusted, and assertions catch a changed number before it ships. To keep agents on that path, [deny `run_sql`](/concepts/tenancy-and-access-control#the-run_sql-gate) for their role.
+
+<CardGroup cols={2}>
+  <Card title="canonic and other tools" icon="scale-balanced" href="/compare/overview">
+    The roles and a side-by-side table for dbt, Cube, LookML and Ossie.
+  </Card>
+  <Card title="Contracts and guardrails" icon="shield-halved" href="/concepts/contracts-and-guardrails">
+    How rules are attached to the data.
+  </Card>
+</CardGroup>
+
+## Sources
+
+- ktx, [repository](https://github.com/Kaelio/ktx), [configuration](https://docs.kaelio.com/ktx/docs/configuration/ktx-yaml) and [writing context](https://docs.kaelio.com/ktx/docs/guides/writing-context)
+- WrenAI, [repository](https://github.com/Canner/WrenAI), [governed serving example](https://github.com/Canner/WrenAI/blob/main/examples/serve-agent/README.md) and [open source and commercial](https://docs.getwren.ai/oss/concepts/oss_vs_commercial)
