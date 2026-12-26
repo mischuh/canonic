@@ -266,6 +266,7 @@ class CandidateKind(StrEnum):
 
     RATIO = "ratio"
     DISTINCT_COUNT = "distinct_count"
+    PERCENTILE = "percentile"
     CUMULATIVE = "cumulative"
     SINGLE = "single"
     OFFSET = "offset"
@@ -285,10 +286,10 @@ class CandidateInput(BaseModel):
 class ContractCandidate(BaseModel):
     """A proposed metric binding, never canonical until accepted through review (FR-13).
 
-    ``measures`` names the component measures: one for ``distinct_count`` and
-    ``cumulative``, numerator then denominator for ``ratio``. ``order_by`` names the
-    dimensions a ``cumulative`` candidate accumulates along, and is empty for every other
-    kind. ``window``, ``grain_to_date`` and ``period_agg`` carry a bounded ``cumulative``
+    ``measures`` names the component measures: one for ``distinct_count``,
+    ``percentile`` and ``cumulative``, numerator then denominator for ``ratio``. ``order_by``
+    names the dimensions a ``cumulative`` candidate accumulates along, and is empty for every
+    other kind. ``window``, ``grain_to_date`` and ``period_agg`` carry a bounded ``cumulative``
     frame and which day represents a coarser bucket, in the contract's own spelling.
 
     A candidate built from other metrics names them instead of measures: ``metrics`` holds a

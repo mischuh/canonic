@@ -62,6 +62,13 @@ _NON_ADDITIVE_AGGS: frozenset[str] = frozenset(
     {"average", "count_distinct", "median", "percentile", "percentile_cont", "percentile_disc"}
 )
 
+# dbt aggregates that need a binding of their own, because no other grain can derive them.
+_RECOMPUTED_AGGS: dict[str, CandidateKind] = {
+    "count_distinct": CandidateKind.DISTINCT_COUNT,
+    "median": CandidateKind.PERCENTILE,
+    "percentile": CandidateKind.PERCENTILE,
+}
+
 # dbt entity types with one row per key. A ``natural`` key is not one of them: it repeats per
 # validity period, so joining on it alone would multiply rows.
 _ROW_KEY_TYPES: frozenset[str] = frozenset({"primary", "unique"})
@@ -123,11 +130,26 @@ def _normalize_type(raw: str | None, relation: str, column: str) -> str:
     return mapped
 
 
-def _render_aggregate(agg_type: str | None, expr: str) -> str:
-    """Render a dbt aggregate over ``expr`` as SQL.
+def _render_percentile(params: dict[str, Any], expr: str) -> str | None:
+    """Render a dbt ``percentile`` over ``expr`` as SQL, ``None`` without a usable quantile.
 
-    dbt aggregate names are not all SQL functions: ``average`` is ``avg`` and
-    ``count_distinct`` is ``count(distinct …)``. Other names render as ``name(expr)``.
+    An approximate percentile renders as the exact one it approximates. dbt also sets that flag
+    for every ``percentile_type: continuous`` in the 1.12 metrics spec, so it does not even say
+    that the author asked for an approximation.
+    """
+    quantile = params.get("percentile")
+    if isinstance(quantile, bool) or not isinstance(quantile, int | float) or not 0 < quantile < 1:
+        return None
+    function = "percentile_disc" if params.get("use_discrete_percentile") else "percentile_cont"
+    return f"{function}({quantile}) within group (order by {expr})"
+
+
+def _render_aggregate(agg_type: str | None, expr: str, params: dict[str, Any]) -> str | None:
+    """Render a dbt aggregate over ``expr`` as SQL, ``None`` when its parameters are unusable.
+
+    dbt aggregate names are not all SQL functions: ``average`` is ``avg``, ``count_distinct`` is
+    ``count(distinct …)`` and ``percentile`` reads its quantile from ``params``, the measure's
+    ``agg_params``. Other names render as ``name(expr)``.
     """
     if not agg_type:
         return expr
@@ -136,6 +158,8 @@ def _render_aggregate(agg_type: str | None, expr: str) -> str:
         return f"count(distinct {expr})"
     if t == "average":
         return f"avg({expr})"
+    if t == "percentile":
+        return _render_percentile(params, expr)
     return f"{t}({expr})"
 
 
@@ -525,7 +549,14 @@ class DbtConnector(ConnectorBase):
             # Store the full aggregation expression so the builder can use it verbatim
             # in the semantic source (e.g. "count(order_id)" not just "order_id").
             raw_expr = measure.get("expr") or m_name
-            expr = _render_aggregate(agg, raw_expr)
+            expr = _render_aggregate(agg, raw_expr, measure.get("agg_params") or {})
+            if expr is None:
+                logger.warning(
+                    "skipping dbt measure %r on %s: its percentile is missing or not between 0 and 1",
+                    m_name,
+                    sm_name,
+                )
+                continue
             refs = [node_relation] if node_relation else []
             fp = _definition_fingerprint({"entity": m_name, "entity_type": "measure", "expr": expr})
             definitions.append(
@@ -542,8 +573,9 @@ class DbtConnector(ConnectorBase):
                     source_fingerprint=fp,
                 )
             )
-            if agg and agg.strip().lower() == "count_distinct" and not non_additive_dim:
-                # A distinct count only compiles through a ``distinct_count`` binding.
+            candidate_kind = _RECOMPUTED_AGGS.get((agg or "").strip().lower())
+            if candidate_kind is not None and not non_additive_dim:
+                # These only compile through a binding that recomputes them from base rows.
                 definitions.append(
                     DefinitionEvidence(
                         source=self._source,
@@ -551,7 +583,7 @@ class DbtConnector(ConnectorBase):
                         entity_type=DefinitionEntityType.METRIC,
                         references=refs,
                         contract_candidate=ContractCandidate(
-                            kind=CandidateKind.DISTINCT_COUNT, measures=[m_name]
+                            kind=candidate_kind, measures=[m_name]
                         ),
                         native_ref=f"{unique_id}#{m_name}",
                         acquisition_tier=AcquisitionTier.MODELING,

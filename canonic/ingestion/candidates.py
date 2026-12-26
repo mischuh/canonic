@@ -1,8 +1,9 @@
 """Contract candidates from definition connectors: proposed metric bindings, never canonical.
 
 A definition connector (Ossie, dbt) can state a metric that only a binding expresses: a
-``COUNT(DISTINCT …)``, a ratio of two aggregates, or a running total. The builder turns each such candidate
-into proposed ``contracts/metrics/<slug>.yaml`` files, marked with :data:`CANDIDATE_SENTINEL`.
+``COUNT(DISTINCT …)``, a percentile, a ratio of two aggregates, or a running total. The builder
+turns each such candidate into proposed ``contracts/metrics/<slug>.yaml`` files, marked with
+:data:`CANDIDATE_SENTINEL`.
 
 Reconciliation resolves them after every other proposal, so it knows which measures and
 bindings the run will leave in place:
@@ -53,6 +54,9 @@ __all__ = [
 #: Marks a proposed binding as a contract candidate. Stripped before anything is written.
 CANDIDATE_SENTINEL = "_contract_candidate"
 
+#: The binding kinds the compiler can divide. Any other ratio part is refused at query time.
+_RATIO_PART_KINDS = frozenset({"single", "distinct_count"})
+
 _ADDING = frozenset({ReconciliationDecision.ADD, ReconciliationDecision.EDIT})
 
 
@@ -75,6 +79,53 @@ def _distinct_column(expr: str) -> str | None:
         return None
     (column,) = parsed.this.expressions or (None,)
     return column.name if isinstance(column, exp.Column) else None
+
+
+def _percentile(expr: str) -> tuple[float, exp.Expression, bool] | None:
+    """The quantile, input and discreteness of a percentile measure, ``None`` for other shapes."""
+    try:
+        parsed = sqlglot.parse_one(expr)
+    except SqlglotError:
+        return None
+    if isinstance(parsed, exp.Median):
+        return 0.5, parsed.this, False
+    if not (
+        isinstance(parsed, exp.WithinGroup)
+        and isinstance(parsed.this, exp.PercentileCont | exp.PercentileDisc)
+        and isinstance(parsed.this.this, exp.Literal)
+        and isinstance(parsed.expression, exp.Order)
+        and len(parsed.expression.expressions) == 1
+    ):
+        return None
+    (ordered,) = parsed.expression.expressions
+    if ordered.args.get("desc"):
+        return None
+    discrete = isinstance(parsed.this, exp.PercentileDisc)
+    return float(parsed.this.this.name), ordered.this, discrete
+
+
+def _recomputed_binding(name: str, relation: str, expr: str) -> dict[str, Any] | str:
+    """The binding that recomputes a non-additive measure from base rows, or why there is none."""
+    column = _distinct_column(expr)
+    if column is not None:
+        return {"kind": "distinct_count", "source": relation, "distinct_on": column}
+    percentile = _percentile(expr)
+    if percentile is None:
+        return f"measure {name!r} is neither additive nor a COUNT(DISTINCT column) nor a percentile"
+    quantile, value, discrete = percentile
+    if discrete:
+        return (
+            f"measure {name!r} is a discrete percentile, and a percentile binding interpolates "
+            f"between rows"
+        )
+    if not isinstance(value, exp.Column):
+        return f"measure {name!r} is a percentile of an expression, and a binding needs a column"
+    return {
+        "kind": "percentile",
+        "source": relation,
+        "column": value.name,
+        "quantile": quantile,
+    }
 
 
 def build_candidate_proposals(
@@ -122,10 +173,9 @@ def build_candidate_proposals(
         relation, measure = placed
         if measure["additivity"] == "additive":
             return {"kind": "single", "source": relation, "measure": name}
-        column = _distinct_column(measure["expr"])
-        if column is None:
-            return f"measure {name!r} is neither additive nor a COUNT(DISTINCT column)"
-        return {"kind": "distinct_count", "source": relation, "distinct_on": column}
+        if measure["additivity"] == "semi_additive":
+            return f"measure {name!r} is semi-additive; write its semi_additive binding by hand"
+        return _recomputed_binding(name, relation, measure["expr"])
 
     for source, definition in index.candidates():
         candidate = definition.contract_candidate
@@ -195,6 +245,8 @@ def build_candidate_proposals(
         if candidate.kind is CandidateKind.CONVERSION:
             sides = [measure_binding(m) for m in candidate.measures]
             problem = next((c for c in sides if isinstance(c, str)), None)
+            if any(isinstance(side, dict) and side["kind"] == "percentile" for side in sides):
+                problem = "a percentile does not count events"
             if problem is not None:
                 unexpressible.append((source, f"{label}: {problem}"))
                 continue
@@ -226,7 +278,7 @@ def build_candidate_proposals(
                 anchor,
             )
             continue
-        if candidate.kind is CandidateKind.DISTINCT_COUNT:
+        if candidate.kind in (CandidateKind.DISTINCT_COUNT, CandidateKind.PERCENTILE):
             canonical = measure_binding(candidate.measures[0])
             if isinstance(canonical, str):
                 unexpressible.append((source, f"{label}: {canonical}"))
@@ -291,8 +343,9 @@ class CandidateResolver:
         self._accepted = accepted
         self._reconcile_new = reconcile_new
         self._sources = final_sources(accepted, entries)
-        self._bound: set[str] = {
-            str(fact.content.get("metric"))
+        #: Every metric that will have a binding, with the kind of that binding.
+        self._bound: dict[str, str] = {
+            str(fact.content.get("metric")): _binding_kind(fact.content)
             for target in accepted.targets()
             if target.startswith("contracts/metrics/")
             and (fact := accepted.get(target)) is not None
@@ -348,7 +401,7 @@ class CandidateResolver:
                 )
                 continue
             entries.append(self._reconcile_new(stripped))
-            self._bound.add(str(stripped.content["metric"]))
+            self._bound[str(stripped.content["metric"])] = _binding_kind(stripped.content)
         return entries
 
     def _missing_reference(self, content: dict[str, Any]) -> str | None:
@@ -358,8 +411,13 @@ class CandidateResolver:
             for part in ("numerator", "denominator"):
                 if canonical[part] not in self._bound:
                     return f"{part} {canonical[part]!r} has no binding"
+                if (part_kind := self._bound[canonical[part]]) not in _RATIO_PART_KINDS:
+                    return (
+                        f"{part} {canonical[part]!r} has kind {part_kind}, which a ratio cannot "
+                        f"divide; write it as a derived metric instead"
+                    )
             return None
-        missing = sorted(_metric_references(canonical) - self._bound)
+        missing = sorted(_metric_references(canonical) - self._bound.keys())
         if missing:
             return f"metric {missing[0]!r} has no binding"
         if kind == "derived":
@@ -399,9 +457,15 @@ class CandidateResolver:
         columns = {c.get("name") for c in source.get("columns", [])} | {
             d.get("name") for d in source.get("dimensions", [])
         }
-        if canonical["distinct_on"] not in columns:
-            return f"column {canonical['distinct_on']!r} will not exist on {canonical['source']!r}"
+        column = canonical["column" if kind == "percentile" else "distinct_on"]
+        if column not in columns:
+            return f"column {column!r} will not exist on {canonical['source']!r}"
         return None
+
+
+def _binding_kind(content: dict[str, Any]) -> str:
+    """The kind of a binding file, ``single`` when it leaves the kind out."""
+    return str((content.get("canonical") or {}).get("kind") or "single")
 
 
 def _metric_references(canonical: dict[str, Any]) -> set[str]:
