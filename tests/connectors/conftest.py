@@ -45,6 +45,10 @@ CREATE TABLE analytics.fct_orders (
     metadata    jsonb,
     order_date  date
 );
+
+-- A write the parse guard cannot see: calling it is a plain SELECT.
+CREATE FUNCTION analytics.add_customer(id integer) RETURNS integer LANGUAGE sql VOLATILE AS
+    'INSERT INTO analytics.dim_customers (customer_id, name) VALUES (id, ''z'') RETURNING customer_id';
 """
 
 

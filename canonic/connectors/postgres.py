@@ -466,7 +466,8 @@ class PostgresConnector(ConnectorBase):
         assert_read_only(sql)
         engine = self._get_engine()
         async with engine.connect() as conn, conn.begin():
-            await conn.execute(text("SET LOCAL default_transaction_read_only = on"))
+            # Not default_transaction_read_only: that only affects transactions started later.
+            await conn.execute(text("SET TRANSACTION READ ONLY"))
             await conn.execute(text(f"SET LOCAL statement_timeout = {self._statement_timeout_ms}"))
             result = await conn.stream(text(sql))
             keys = list(result.keys())
@@ -489,7 +490,7 @@ class PostgresConnector(ConnectorBase):
             raise ValueError(f"unsafe relation identifier: {relation!r}")
         engine = self._get_engine()
         async with engine.connect() as conn, conn.begin():
-            await conn.execute(text("SET LOCAL default_transaction_read_only = on"))
+            await conn.execute(text("SET TRANSACTION READ ONLY"))
             raw = await conn.get_raw_connection()
             asyncpg_conn = raw.driver_connection  # the underlying asyncpg.Connection
             stmt = await asyncpg_conn.prepare(f"SELECT * FROM {relation} WHERE false")  # type: ignore[union-attr]
