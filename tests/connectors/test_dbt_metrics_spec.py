@@ -27,6 +27,7 @@ def _simple(
     *,
     filtered: bool = False,
     non_additive_dimension: dict[str, Any] | None = None,
+    agg_params: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     return {
         "name": name,
@@ -38,6 +39,7 @@ def _simple(
             "metric_aggregation_params": {
                 "semantic_model": "lines",
                 "agg": agg,
+                "agg_params": agg_params,
                 "agg_time_dimension": "order_date",
                 "non_additive_dimension": non_additive_dimension,
             },
@@ -131,6 +133,28 @@ class TestSimpleMetrics:
         }
         assert CandidateKind.DISTINCT_COUNT in _candidates(extract)["buyers"]
         assert _candidates(extract)["units"] == {CandidateKind.SINGLE}
+
+    async def test_percentile_keeps_its_quantile(self, tmp_path: Path) -> None:
+        """dbt sets the approximate flag for a plain ``percentile_type: continuous``."""
+        continuous = {
+            "percentile": 0.95,
+            "use_discrete_percentile": False,
+            "use_approximate_percentile": True,
+        }
+        extract = await _extract(
+            _manifest(
+                tmp_path / "m.json",
+                _simple("p95", "percentile", "amount", agg_params=continuous),
+            )
+        )
+
+        assert _measures(extract) == {
+            "p95": (
+                "percentile_cont(0.95) within group (order by amount)",
+                Additivity.NON_ADDITIVE,
+            )
+        }
+        assert CandidateKind.PERCENTILE in _candidates(extract)["p95"]
 
     async def test_filtered_metric_yields_no_measure(self, tmp_path: Path) -> None:
         extract = await _extract(

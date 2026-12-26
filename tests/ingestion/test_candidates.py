@@ -6,6 +6,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from canonic.config import ReconcileConfig, scaffold_project
 from canonic.connectors.base import (
     AcquisitionTier,
@@ -163,6 +165,60 @@ class TestBuild:
             "source": "fct_orders",
             "distinct_on": "customer_id",
         }
+
+    @pytest.mark.parametrize(
+        ("expr", "quantile"),
+        [
+            ("percentile_cont(0.95) within group (order by amount)", 0.95),
+            ("median(amount)", 0.5),
+        ],
+    )
+    async def test_percentile_becomes_a_percentile_binding(
+        self, expr: str, quantile: float
+    ) -> None:
+        contracts = _contracts(
+            await _proposals(
+                [
+                    _measure("p", expr, Additivity.NON_ADDITIVE),
+                    _candidate("p", CandidateKind.PERCENTILE, ["p"]),
+                    _candidate("typical_amount", CandidateKind.SINGLE, ["p"]),
+                ]
+            )
+        )
+        for metric in ("p", "typical_amount"):
+            assert contracts[f"contracts/metrics/{metric}.yaml"]["canonical"] == {
+                "kind": "percentile",
+                "source": "orders",
+                "column": "amount",
+                "quantile": quantile,
+            }
+
+    @pytest.mark.parametrize(
+        ("expr", "additivity", "reason"),
+        [
+            (
+                "percentile_disc(0.5) within group (order by amount)",
+                Additivity.NON_ADDITIVE,
+                "discrete percentile",
+            ),
+            (
+                "percentile_cont(0.5) within group (order by amount / 100)",
+                Additivity.NON_ADDITIVE,
+                "a binding needs a column",
+            ),
+            ("median(amount)", Additivity.SEMI_ADDITIVE, "semi-additive"),
+            ("count(distinct customer_id)", Additivity.SEMI_ADDITIVE, "semi-additive"),
+            ("avg(amount)", Additivity.NON_ADDITIVE, "nor a percentile"),
+        ],
+    )
+    async def test_a_measure_no_binding_can_express_is_reported(
+        self, expr: str, additivity: Additivity, reason: str
+    ) -> None:
+        result = await _proposals(
+            [_measure("m", expr, additivity), _candidate("typical", CandidateKind.SINGLE, ["m"])]
+        )
+        assert not _contracts(result)
+        assert [reason in s.reason for s in result.skipped] == [True]
 
     async def test_ratio_proposes_components_then_the_ratio(self) -> None:
         result = await _proposals(_shop_definitions())
@@ -525,3 +581,37 @@ async def test_pipeline_does_not_validate_a_candidate_it_sets_aside(tmp_path: Pa
     assert entry.decision is ReconciliationDecision.NO_OP
     assert "contracts/metrics/annualized.yaml" not in {d.target for d in result.emission.diffs}
     assert "contracts/metrics/revenue.yaml" in {d.target for d in result.emission.diffs}
+
+
+@pytest.mark.parametrize("part", ["median_amount", "double_revenue"])
+async def test_a_ratio_of_a_metric_that_cannot_be_divided_is_not_proposed(part: str) -> None:
+    """The contract or the compiler refuses such a ratio, so ingest must not propose it."""
+    definitions = [
+        *_shop_definitions(),
+        _measure("median_amount", "median(amount)", Additivity.NON_ADDITIVE),
+        _candidate("median_amount", CandidateKind.PERCENTILE, ["median_amount"]),
+        _definition(
+            entity="double_revenue",
+            entity_type=DefinitionEntityType.METRIC,
+            contract_candidate=ContractCandidate(
+                kind=CandidateKind.DERIVED,
+                measures=[],
+                expr="revenue * 2",
+                inputs=[CandidateInput(metric="revenue")],
+            ),
+        ),
+        _definition(
+            entity="share",
+            entity_type=DefinitionEntityType.METRIC,
+            contract_candidate=ContractCandidate(
+                kind=CandidateKind.RATIO, measures=[], metrics=[part, "revenue"]
+            ),
+        ),
+    ]
+    result = await _proposals(definitions)
+    report = ReconciliationEngine().reconcile(result.proposals, InMemoryAcceptedStore(()))
+    entries = {e.target: e for e in report.entries}
+    assert entries[f"contracts/metrics/{part}.yaml"].decision is ReconciliationDecision.ADD
+    share = entries["contracts/metrics/share.yaml"]
+    assert share.decision is ReconciliationDecision.NO_OP
+    assert "write it as a derived metric" in (share.recommended_action or "")

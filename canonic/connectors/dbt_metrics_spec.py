@@ -55,6 +55,7 @@ def normalize_metrics_spec(
             {
                 "name": name,
                 "agg": params.get("agg"),
+                "agg_params": params.get("agg_params"),
                 "expr": type_params.get("expr") or name,
                 "agg_time_dimension": params.get("agg_time_dimension"),
                 "non_additive_dimension": params.get("non_additive_dimension"),

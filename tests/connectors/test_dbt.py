@@ -864,3 +864,73 @@ class TestCompiledManifest:
         path = _compiled_manifest(tmp_path / "m.json", columns=columns)
         result = await DbtConnector(path).extract_definitions()
         assert [r.relation for r in result.relations] == ["shop_dbt.main.fct_orders"]
+
+
+def _percentile_manifest(path: Path, *measures: dict[str, object]) -> Path:
+    manifest = {
+        "metadata": {
+            "dbt_schema_version": "https://schemas.getdbt.com/dbt/manifest/v12.json",
+            "dbt_version": "1.12.8",
+        },
+        "nodes": {},
+        "semantic_models": {
+            "semantic_model.shop.lines": {
+                "unique_id": "semantic_model.shop.lines",
+                "name": "lines",
+                "node_relation": {"schema_name": "main", "alias": "lines"},
+                "measures": [{"expr": "amount", **m} for m in measures],
+            }
+        },
+        "metrics": {},
+    }
+    path.write_text(json.dumps(manifest))
+    return path
+
+
+class TestPercentileMeasures:
+    async def _extract(self, path: Path) -> dict[DefinitionEntityType, dict[str, str | None]]:
+        result: dict[DefinitionEntityType, dict[str, str | None]] = {}
+        for d in (await DbtConnector(path).extract_definitions()).definitions:
+            value = d.contract_candidate.kind.value if d.contract_candidate else d.expr
+            result.setdefault(d.entity_type, {})[d.entity] = value
+        return result
+
+    async def test_the_quantile_and_the_discrete_flag_reach_the_expression(
+        self, tmp_path: Path
+    ) -> None:
+        found = await self._extract(
+            _percentile_manifest(
+                tmp_path / "m.json",
+                {"name": "p90", "agg": "percentile", "agg_params": {"percentile": 0.9}},
+                {
+                    "name": "p90_row",
+                    "agg": "percentile",
+                    "agg_params": {"percentile": 0.9, "use_discrete_percentile": True},
+                },
+                {"name": "middle", "agg": "median"},
+            )
+        )
+
+        assert found[DefinitionEntityType.MEASURE] == {
+            "p90": "percentile_cont(0.9) within group (order by amount)",
+            "p90_row": "percentile_disc(0.9) within group (order by amount)",
+            "middle": "median(amount)",
+        }
+        assert found[DefinitionEntityType.METRIC] == dict.fromkeys(
+            ["p90", "p90_row", "middle"], "percentile"
+        )
+
+    @pytest.mark.parametrize("params", [None, {}, {"percentile": None}, {"percentile": 95}])
+    async def test_a_percentile_without_a_usable_quantile_is_left_out(
+        self, tmp_path: Path, params: object, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        with caplog.at_level("WARNING"):
+            found = await self._extract(
+                _percentile_manifest(
+                    tmp_path / "m.json", {"name": "p", "agg": "percentile", "agg_params": params}
+                )
+            )
+
+        assert DefinitionEntityType.MEASURE not in found
+        assert DefinitionEntityType.METRIC not in found
+        assert "skipping dbt measure 'p'" in caplog.text
