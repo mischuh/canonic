@@ -141,7 +141,7 @@ How far the engine itself enforces read-only differs per connector, and `canonic
 | Connector | Engine-side enforcement |
 | --- | --- |
 | `sqlite`, `duckdb` | Native. The file is opened read-only (not for `:memory:`). |
-| `postgres` | Native. Every statement runs in a transaction with `default_transaction_read_only = on`. |
+| `postgres` | Native. Every statement runs in a `READ ONLY` transaction. |
 | `mysql` | Native. Every statement runs in a session set to `TRANSACTION READ ONLY`. |
 | `clickhouse` | Native. Every query runs with `readonly = 2`, so the server rejects writes and DDL. |
 | `snowflake` | Role. Set `read_only_role` to a role holding `SELECT` grants only. Without one, the test passes with a warning. |

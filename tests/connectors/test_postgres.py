@@ -229,6 +229,33 @@ class TestPostgresIntegration:
         )
         assert result.rows == [[0]]
 
+    async def test_transaction_is_read_only(self, pg_connector: PostgresConnector) -> None:
+        result = await pg_connector.run_read_only_sql(
+            "SELECT current_setting('transaction_read_only') AS ro"
+        )
+        assert result.rows == [["on"]]
+
+    @pytest.mark.parametrize(
+        "sql",
+        [
+            "SELECT analytics.add_customer(998) AS id",
+            "SELECT lo_from_bytea(0, convert_to('x', 'UTF8')) AS oid",
+            # the statement must not be able to lift the restriction itself
+            "SELECT set_config('transaction_read_only', 'off', true) AS ro, "
+            "analytics.add_customer(998) AS id",
+        ],
+    )
+    async def test_write_through_function_is_refused_by_the_engine(
+        self, pg_connector: PostgresConnector, sql: str
+    ) -> None:
+        # A plain SELECT, so the parse guard accepts it and only the transaction can refuse it.
+        with pytest.raises((DBAPIError, asyncpg.PostgresError), match="read-only|read-write"):
+            await pg_connector.run_read_only_sql(sql)
+        result = await pg_connector.run_read_only_sql(
+            "SELECT count(*) AS n FROM analytics.dim_customers WHERE customer_id = 998"
+        )
+        assert result.rows == [[0]]
+
     async def test_statement_timeout_is_enforced(self, pg_connector: PostgresConnector) -> None:
         # pg_connector fixture sets statement_timeout_ms=5000. The cancellation
         # may surface raw (asyncpg) or wrapped (SQLAlchemy) depending on the path.
