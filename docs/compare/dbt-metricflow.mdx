@@ -47,10 +47,7 @@ Keep dbt for everything it is good at:
 
 <Info>A dbt manifest is treated as definitions and evidence. An `average` measure is imported as non-additive and flagged for review, and each MetricFlow metric type maps to a binding candidate, see the [dbt metric mapping](/concepts/connectors#dbt-metric-mapping).</Info>
 
-## Current limits
-
-- dbt 1.12 introduced a [new metrics spec](https://docs.getdbt.com/docs/build/latest-metrics-spec) that replaces measures with simple metrics. The canonic `dbt` connector has not been verified against it yet. Check the proposals carefully if your project uses it.
-- dbt can also read [Apache Ossie documents](https://docs.getdbt.com/docs/build/ossie-semantic-models), so an Ossie model can feed both tools.
+dbt can also read [Apache Ossie documents](https://docs.getdbt.com/docs/build/ossie-semantic-models), so an Ossie model can feed both tools.
 
 ## When MetricFlow alone is enough
 
