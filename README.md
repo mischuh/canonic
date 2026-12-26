@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/mischuh/canonic/actions/workflows/ci.yml/badge.svg)](https://github.com/mischuh/canonic/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/canonic)](https://pypi.org/project/canonic/)
-[![License](https://img.shields.io/badge/license-BUSL--1.1-blue)](https://github.com/mischuh/canonic/blob/main/LICENSE.md)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](https://github.com/mischuh/canonic/blob/main/LICENSE.md)
 
 **The context layer that lets AI agents query your data correctly.**
 
@@ -218,4 +218,4 @@ uv run mypy canonic/
 
 ## License
 
-[Business Source License 1.1](https://github.com/mischuh/canonic/blob/main/LICENSE.md). Free for non-commercial, personal, evaluation, educational and developmental use. Commercial use needs a separate license. The licensed version converts to Apache 2.0 on July 17, 2030.
+[Apache License 2.0](https://github.com/mischuh/canonic/blob/main/LICENSE.md).
