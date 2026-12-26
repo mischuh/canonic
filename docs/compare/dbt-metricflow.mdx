@@ -40,12 +40,12 @@ Keep dbt for everything it is good at:
 
 ## Using them together
 
-1. Point the `dbt` connector at your `manifest.json`. It proposes measures, joins and `count_distinct` binding candidates. See [connectors](/concepts/connectors) and the [jaffle-shop guide](/guides/jaffle-shop) for a full walk-through.
+1. Point the `dbt` connector at your `manifest.json`. It proposes measures, joins and a metric binding for each MetricFlow metric it can carry over: simple, ratio, cumulative, derived and conversion metrics, including distinct counts and percentiles. What it cannot carry over, such as a metric with a `filter`, is skipped with a reason. See the [dbt metric mapping](/concepts/connectors#dbt-metric-mapping) and the [jaffle-shop guide](/guides/jaffle-shop) for a full walk-through.
 2. Review the proposals with `canonic review` and `canonic apply`. Nothing is written without a reviewed diff, and human-curated facts are never overwritten.
 3. Add the rules dbt cannot hold: guardrails on the source, knowledge pages for the caveats and assertions for the values you have checked by hand.
 4. Connect your agent over [MCP](/mcp-integration/connecting-your-agent). Keep running `dbt build` as before.
 
-<Info>A dbt manifest is treated as definitions and evidence. An `average` measure is imported as non-additive and flagged for review, and each MetricFlow metric type maps to a binding candidate, see the [dbt metric mapping](/concepts/connectors#dbt-metric-mapping).</Info>
+<Info>A dbt manifest is treated as definitions and evidence. An `average` measure is imported as non-additive and flagged for review. Every proposed binding needs your approval before it becomes canonical.</Info>
 
 dbt can also read [Apache Ossie documents](https://docs.getdbt.com/docs/build/ossie-semantic-models), so an Ossie model can feed both tools.
 
