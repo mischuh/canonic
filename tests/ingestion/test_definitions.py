@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
+import pytest
+
 from canonic.connectors.base import (
     AcquisitionTier,
     ColumnInfo,
@@ -125,6 +127,52 @@ async def _build(*items: EvidenceItem, drafter: Any = None) -> tuple[dict[str, A
     result = await ContextBuilder(drafter).build(evidence)
     proposal = next(p for p in result.proposals if p.target.endswith("/orders.yaml"))
     return {"proposal": proposal, "content": proposal.content}, result
+
+
+class TestGrain:
+    """An entity's keys draft the grain of a relation that declares no primary key."""
+
+    @staticmethod
+    async def _build_grain(*keys: str) -> tuple[dict[str, Any], Any]:
+        schema = _schema("main.orders", _ORDERS).model_copy(update={"primary_key": []})
+        entity = _definition(
+            entity="orders",
+            entity_type=DefinitionEntityType.ENTITY,
+            references=["main.orders"],
+            grain=list(keys),
+        )
+        result = await ContextBuilder().build([_relation_item(schema), entity])
+        (proposal,) = result.proposals
+        return proposal.content, result
+
+    async def test_column_keys_are_the_grain(self) -> None:
+        content, _ = await self._build_grain("order_id")
+
+        assert content["grain"] == ["order_id"]
+        assert "review_flags" not in content["meta"]
+
+    async def test_an_expression_key_stands_for_the_columns_it_reads(self) -> None:
+        content, _ = await self._build_grain("order_id || '-' || customer_id", "order_id")
+
+        assert content["grain"] == ["order_id", "customer_id"]
+        assert content["meta"]["review_flags"] == ["grain: derived from a key expression"]
+
+    @pytest.mark.parametrize(
+        "key",
+        [
+            "order_id || '-' || line_number",
+            "row_number() over (order by order_date)",
+            "max(order_id)",
+            "'constant'",
+            "order_id ||",
+        ],
+    )
+    async def test_an_unusable_key_is_reported_and_leaves_the_grain_open(self, key: str) -> None:
+        content, result = await self._build_grain(key)
+
+        assert content["grain"] == []
+        (skipped,) = result.skipped
+        assert "declare it by hand" in skipped.reason
 
 
 class TestDimensions:

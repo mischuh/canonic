@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import TYPE_CHECKING
 
@@ -743,6 +744,16 @@ class TestConversionMetrics:
         assert candidate is not None
         assert candidate.window is None
         assert candidate.calculation == "conversions"
+
+    async def test_an_expression_entity_is_skipped(self, tmp_path: Path) -> None:
+        manifest = _cumulative_manifest(tmp_path / "m.json", self._metric())
+        content = json.loads(manifest.read_text())
+        for model in content["semantic_models"].values():
+            for entity in model["entities"]:
+                entity["expr"] = "cast(order_id as varchar)"
+        manifest.write_text(json.dumps(content))
+
+        assert "ship_rate" not in await self._candidates(manifest)
 
     @pytest.mark.parametrize(
         "params",

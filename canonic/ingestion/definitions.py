@@ -203,11 +203,7 @@ class DefinitionIndex:
             case DefinitionEntityType.JOIN:
                 return self._place_join(definition, relations, label)
             case DefinitionEntityType.ENTITY:
-                for ref in definition.references:
-                    bucket = self._bucket(_relation_key(ref))
-                    if definition.grain and not bucket.grain:
-                        bucket.grain = list(definition.grain)
-                return None
+                return self._place_grain(definition, relations, label)
             case DefinitionEntityType.MODEL:
                 if definition.description:
                     self._bucket(
@@ -216,6 +212,36 @@ class DefinitionIndex:
                 return None
             case _:
                 return None
+
+    def _place_grain(
+        self, definition: DefinitionEvidence, relations: dict[str, RelationSchema], label: str
+    ) -> str | None:
+        """Draft the grain from an entity's keys, each a column or an expression over columns.
+
+        A key declared unique through an expression means the columns it reads are unique
+        together, so they stand in for it. Such a grain is marked for review.
+        """
+        if not definition.grain:
+            return None
+        for ref in definition.references:
+            name = _relation_key(ref)
+            schema = relations.get(name)
+            if schema is None:
+                continue
+            columns = {c.name for c in schema.columns}
+            grain = _key_columns(definition.grain, columns)
+            if grain is None:
+                return (
+                    f"{label}: grain {definition.grain} is not made of columns on {name!r}; "
+                    "declare it by hand"
+                )
+            bucket = self._bucket(name)
+            if bucket.grain:
+                continue
+            bucket.grain = grain
+            if not schema.primary_key and not set(definition.grain) <= columns:
+                bucket.review_notes.append("grain: derived from a key expression")
+        return None
 
     def _single_relation(
         self, definition: DefinitionEvidence, relations: dict[str, RelationSchema], label: str
@@ -341,6 +367,30 @@ def _bare_column(expr: str | None) -> str | None:
     except SqlglotError:
         return None
     return parsed.name if isinstance(parsed, exp.Column) else None
+
+
+def _key_columns(keys: list[str], columns: set[str]) -> list[str] | None:
+    """The columns behind ``keys``, or ``None`` when one of them cannot be reduced to columns.
+
+    A key that is not a column must be a row-wise expression over columns: an aggregate or a
+    window function reads other rows, so its columns say nothing about uniqueness.
+    """
+    result: dict[str, None] = {}
+    for key in keys:
+        if key in columns:
+            result[key] = None
+            continue
+        try:
+            parsed = sqlglot.parse_one(key)
+        except SqlglotError:
+            return None
+        if parsed.find(exp.AggFunc, exp.Window):
+            return None
+        read = [n.name for n in parsed.walk(bfs=False) if isinstance(n, exp.Column)]
+        if not read or not columns.issuperset(read):
+            return None
+        result.update(dict.fromkeys(read))
+    return list(result)
 
 
 def _columns_of(expr: str) -> set[str] | None:
