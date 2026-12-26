@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.46.5](https://github.com/mischuh/canonic/compare/v0.46.4...v0.46.5) (2026-12-26)
+
+
+### Bug Fixes
+
+* **connectors:** reset postgres sessions before reusing a connection ([#549](https://github.com/mischuh/canonic/issues/549)) ([805249e](https://github.com/mischuh/canonic/commit/805249ec8bc30f7f9c3e27c83a2c1bd453c97816))
+* **connectors:** run postgres queries in a read-only transaction ([#548](https://github.com/mischuh/canonic/issues/548)) ([d03e9d3](https://github.com/mischuh/canonic/commit/d03e9d32408d5f37d0355b6bdc6b43065a252408))
+
+
+### Documentation
+
+* add a security policy ([#552](https://github.com/mischuh/canonic/issues/552)) ([b568977](https://github.com/mischuh/canonic/commit/b5689772f2046d8e0d2c4aa0993e907d86c96c64))
+
 ## [0.46.4](https://github.com/mischuh/canonic/compare/v0.46.3...v0.46.4) (2026-12-11)
 
 
