@@ -150,6 +150,10 @@ How far the engine itself enforces read-only differs per connector, and `canonic
 
 A connector without engine-side enforcement is still guarded by the parse check. The warning only says that nothing sits behind it.
 
+<Note>
+On Postgres, a read-only transaction refuses writes, but not every side effect. Functions such as `pg_terminate_backend` and `pg_cancel_backend` still run if the role is allowed to call them. Connect as a role that holds `SELECT` grants only and is not a superuser or a member of `pg_signal_backend`. Settings, role changes and advisory locks left by a query are cleared before the connection is reused.
+</Note>
+
 ## Schema acquisition ladder
 
 When live introspection is unavailable or partial, canonic descends a priority order. Every tier still emits the same `RelationSchema`, tagged with which tier produced it:
