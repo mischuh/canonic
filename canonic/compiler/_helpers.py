@@ -919,6 +919,31 @@ def _build_simple(
 
 
 _DEDUP_ALIAS = "_base"
+_ROW_ALIAS = "_row"
+
+
+def _survives_repeated_rows(measure: Measure) -> bool:
+    """Whether every aggregate in ``measure`` ignores row repetition, as min and max do."""
+    aggregates = list(_parse(measure.expr).find_all(exp.AggFunc))
+    return bool(aggregates) and all(isinstance(agg, exp.Min | exp.Max) for agg in aggregates)
+
+
+def _require_grain(source: SemanticSource, metrics: Sequence[_ResolvedMetric]) -> None:
+    """Refuse to deduplicate a source that does not say what makes its rows unique.
+
+    Without grain columns the dedup falls back to a plain ``DISTINCT``, which also merges
+    separate rows that happen to hold the same values and so returns a number that is too low.
+    """
+    if source.grain:
+        return
+    for m in metrics:
+        if not _survives_repeated_rows(m.measure):
+            raise FanoutUnsafe(
+                f"measure {m.source}.{m.measure.name!r} needs its rows deduplicated because a "
+                f"one_to_many/many_to_many join in this query multiplies them, but source "
+                f"{source.name!r} declares no grain; add the columns that identify one row to "
+                f"its grain, or request the measure without the fanning dimension or filter"
+            )
 
 
 def _build_dedup_inner(
@@ -937,6 +962,7 @@ def _build_dedup_inner(
     :func:`_build_finality_union` (one dedup per UNION branch) — SPEC §4 step 4, S3 AC1.
     """
     owner_source = sources_by_name[owner]
+    _require_grain(owner_source, metrics)
     grain_cols = [exp.column(g, table=owner) for g in owner_source.grain]
 
     dim_names = _dimension_output_names(dimensions)
@@ -953,6 +979,9 @@ def _build_dedup_inner(
             measure_inputs.setdefault(input_col, exp.column(input_col, table=m.source))
     for col_name in sorted(measure_inputs):
         inner_projections.append(_alias(measure_inputs[col_name], col_name))
+    if not inner_projections:
+        # ``count(*)`` reads no column, and a select list must not be empty.
+        inner_projections.append(_alias(exp.Literal.number(1), _ROW_ALIAS))
     inner = inner.select(*inner_projections).distinct(*grain_cols)
     inner = _from_and_joins(inner, owner, join_edges, sources_by_name)
     if where_conditions:
