@@ -39,6 +39,10 @@ from canonic.connectors.base import (
     ReviewFlag,
     compute_fingerprint,
 )
+from canonic.connectors.dbt_metrics_spec import (
+    normalize_metrics_spec,
+    self_aggregating_models,
+)
 from canonic.contracts.models import derived_input_names
 from canonic.exc import UnsupportedSourceVersionError
 from canonic.semantic.duration import Duration, DurationUnit
@@ -281,7 +285,17 @@ class DbtConnector(ConnectorBase):
         semantic_models: list[dict[str, Any]] = (
             list(raw_sm.values()) if isinstance(raw_sm, dict) else list(raw_sm)
         )
-        metrics: dict[str, Any] = manifest.get("metrics", {})
+        raw_metrics: dict[str, Any] = manifest.get("metrics", {})
+        # The 1.12 spec declares entities and dimensions under a model's columns, so such a
+        # column list exists to carry semantics and usually names no types.
+        annotated = self_aggregating_models(raw_metrics)
+        annotated_nodes = {
+            node_id
+            for sm in semantic_models
+            if sm.get("name") in annotated
+            for node_id in (sm.get("depends_on") or {}).get("nodes", [])
+        }
+        semantic_models, metrics = normalize_metrics_spec(semantic_models, raw_metrics)
 
         relations: list[RelationSchema] = []
         definitions: list[DefinitionEvidence] = []
@@ -291,7 +305,12 @@ class DbtConnector(ConnectorBase):
         for node in nodes.values():
             if node.get("resource_type") != "model":
                 continue
-            rel = self._extract_model(node, relations, definitions)
+            rel = self._extract_model(
+                node,
+                relations,
+                definitions,
+                needs_types=node.get("unique_id") in annotated_nodes,
+            )
             if rel:
                 model_relations[node["unique_id"]] = rel
 
@@ -330,14 +349,21 @@ class DbtConnector(ConnectorBase):
         node: dict[str, Any],
         relations: list[RelationSchema],
         definitions: list[DefinitionEvidence],
+        *,
+        needs_types: bool = False,
     ) -> str | None:
-        """Build a RelationSchema + MODEL DefinitionEvidence for one dbt model node."""
+        """Build a RelationSchema + MODEL DefinitionEvidence for one dbt model node.
+
+        With ``needs_types``, a column list without a single ``data_type`` is not taken as the
+        model's schema.
+        """
         unique_id: str = node.get("unique_id", "")
         fq = self._fq_relation(node)
         raw_columns: dict[str, Any] = node.get("columns", {})
 
+        untyped = needs_types and not any(c.get("data_type") for c in raw_columns.values())
         columns: list[ColumnInfo] = []
-        for col_name, col_meta in raw_columns.items():
+        for col_name, col_meta in ({} if untyped else raw_columns).items():
             norm_type = _normalize_type(col_meta.get("data_type"), fq, col_name)
             columns.append(ColumnInfo(name=col_name, type=norm_type, nullable=True))
 
@@ -385,7 +411,7 @@ class DbtConnector(ConnectorBase):
                 )
             )
         else:
-            logger.info("dbt model %s declares no columns; schema left to live introspection", fq)
+            logger.info("dbt model %s declares no schema; left to live introspection", fq)
 
         description = node.get("description") or None
         fp = _definition_fingerprint({"entity": fq, "entity_type": "model", "grain": primary_key})
