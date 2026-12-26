@@ -17,7 +17,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import URL, make_url, text
+from sqlalchemy import URL, event, make_url, text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from canonic.connectors.base import (
@@ -39,6 +39,9 @@ from canonic.connectors.relation_filter import filter_relations
 from canonic.credentials import resolve_credential
 
 if TYPE_CHECKING:
+    from sqlalchemy.engine.interfaces import DBAPIConnection
+    from sqlalchemy.pool import ConnectionPoolEntry, PoolResetState
+
     from canonic.config import Connection
 
 logger = logging.getLogger(__name__)
@@ -190,6 +193,33 @@ def _normalize_value_type(value: Any) -> str:
     return "string"
 
 
+async def _reset_session(connection: Any) -> None:
+    """Drop everything a query may have left on the session: settings, role and advisory locks.
+
+    ``connection`` is the raw asyncpg connection. ``DISCARD ALL`` is not usable here, it
+    also drops the prepared statements the driver caches.
+    """
+    # RESET ALL, which reset() runs, leaves the role and the session user unchanged.
+    await connection.execute("RESET SESSION AUTHORIZATION; RESET ROLE")
+    await connection.reset()
+
+
+def _reset_on_return(
+    dbapi_connection: DBAPIConnection,
+    _record: ConnectionPoolEntry,
+    reset_state: PoolResetState,
+) -> None:
+    """Pool ``reset`` hook: hand the next query a clean session.
+
+    If this raises, the pool discards the connection instead of reusing it.
+    """
+    if reset_state.terminate_only:  # about to be closed, no I/O possible
+        return
+    if not reset_state.transaction_was_reset:
+        dbapi_connection.rollback()
+    dbapi_connection.run_async(_reset_session)
+
+
 class PostgresConnector(ConnectorBase):
     """Primary (queryable) connector for PostgreSQL and compatible engines."""
 
@@ -229,6 +259,7 @@ class PostgresConnector(ConnectorBase):
     def _get_engine(self) -> AsyncEngine:
         if self._engine is None:
             self._engine = create_async_engine(self._url, connect_args=self._connect_args)
+            event.listen(self._engine.sync_engine, "reset", _reset_on_return)
         return self._engine
 
     async def aclose(self) -> None:

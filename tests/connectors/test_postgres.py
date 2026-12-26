@@ -235,6 +235,70 @@ class TestPostgresIntegration:
         with pytest.raises((DBAPIError, asyncpg.PostgresError)):
             await pg_connector.run_read_only_sql("SELECT pg_sleep(30)")
 
+    @pytest.mark.parametrize(
+        ("setting", "value"),
+        [
+            ("search_path", "pg_catalog"),
+            # RESET ALL leaves the role alone, so it needs its own reset
+            ("role", "pg_read_all_data"),
+            ("session_authorization", "pg_read_all_data"),
+        ],
+    )
+    async def test_session_setting_does_not_reach_the_next_query(
+        self, pg_connector: PostgresConnector, setting: str, value: str
+    ) -> None:
+        # The backend pid proves that both queries ran on the same pooled connection.
+        probe = f"SELECT pg_backend_pid() AS pid, current_setting('{setting}') AS value"
+        before = await pg_connector.run_read_only_sql(probe)
+        changed = await pg_connector.run_read_only_sql(
+            f"SELECT set_config('{setting}', '{value}', false) AS value"
+        )
+        assert changed.rows == [[value]]
+        after = await pg_connector.run_read_only_sql(probe)
+        assert after.rows == before.rows
+
+    async def test_configured_search_path_survives_the_reset(
+        self, postgres_container: dict, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("CANONIC_TEST_PG_PASSWORD", postgres_container["password"])
+        connector = PostgresConnector(
+            Connection(
+                id="warehouse_pg",
+                type="postgres",
+                params={**postgres_container["params"], "schemas": ["analytics"]},
+                credentials_ref="env:CANONIC_TEST_PG_PASSWORD",
+            )
+        )
+        try:
+            await connector.run_read_only_sql(
+                "SELECT set_config('search_path', 'pg_catalog', false) AS value"
+            )
+            result = await connector.run_read_only_sql("SELECT count(*) AS n FROM dim_customers")
+        finally:
+            await connector.aclose()
+        assert len(result.rows) == 1
+
+    async def test_advisory_lock_is_released_after_the_query(
+        self, pg_connector: PostgresConnector
+    ) -> None:
+        await pg_connector.run_read_only_sql("SELECT pg_advisory_lock(42)::text AS l")
+        result = await pg_connector.run_read_only_sql(
+            "SELECT count(*) AS n FROM pg_locks WHERE locktype = 'advisory'"
+        )
+        assert result.rows == [[0]]
+
+    async def test_connection_is_clean_after_a_failed_query(
+        self, pg_connector: PostgresConnector
+    ) -> None:
+        with pytest.raises((DBAPIError, asyncpg.PostgresError)):
+            await pg_connector.run_read_only_sql(
+                "SELECT pg_advisory_lock(42)::text AS l, 1 / (random() * 0)::int AS n"
+            )
+        result = await pg_connector.run_read_only_sql(
+            "SELECT count(*) AS n FROM pg_locks WHERE locktype = 'advisory'"
+        )
+        assert result.rows == [[0]]
+
     async def test_introspection_excludes_unselected_schema(
         self, postgres_container: dict, monkeypatch: pytest.MonkeyPatch
     ) -> None:
