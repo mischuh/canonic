@@ -62,14 +62,9 @@ _NON_ADDITIVE_AGGS: frozenset[str] = frozenset(
     {"average", "count_distinct", "median", "percentile", "percentile_cont", "percentile_disc"}
 )
 
-# dbt entity type → join relationship direction (primary entity is the "to" side).
-# foreign → many_to_one; primary / natural → one_to_one; unique → one_to_one.
-_ENTITY_TYPE_RELATIONSHIP: dict[str, Relationship] = {
-    "primary": Relationship.ONE_TO_ONE,
-    "natural": Relationship.ONE_TO_ONE,
-    "unique": Relationship.ONE_TO_ONE,
-    "foreign": Relationship.MANY_TO_ONE,
-}
+# dbt entity types a foreign entity can join to: one row per key. A ``natural`` key repeats
+# per validity period, so joining on it alone would multiply rows.
+_JOINABLE_KEY_TYPES: frozenset[str] = frozenset({"primary", "unique"})
 
 # Normalized type mapping for dbt column data_type values (mirrors E2 §2.1).
 _DBT_TYPE_MAP: dict[str, str] = {
@@ -204,6 +199,23 @@ def _measure_entities(semantic_models: list[dict[str, Any]]) -> dict[str, dict[s
     return result
 
 
+def _key_entities(semantic_models: list[dict[str, Any]]) -> dict[str, dict[str, set[str]]]:
+    """Entity name to the relations it is a key of, each with the key's expressions there."""
+    result: dict[str, dict[str, set[str]]] = {}
+    for sm in semantic_models:
+        relation = _semantic_model_relation(sm)
+        for entity in sm.get("entities", []):
+            name = str(entity.get("name", ""))
+            if relation and entity.get("type") in _JOINABLE_KEY_TYPES:
+                exprs = result.setdefault(name, {}).setdefault(relation, set())
+                exprs.add(str(entity.get("expr") or name))
+    return result
+
+
+def _short_name(relation: str) -> str:
+    return relation.split(".")[-1]
+
+
 def _definition_fingerprint(payload: dict[str, Any]) -> str:
     """Stable sha256 over a definition's semantic fields (mirrors compute_fingerprint format)."""
     digest = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
@@ -315,8 +327,9 @@ class DbtConnector(ConnectorBase):
                 model_relations[node["unique_id"]] = rel
 
         # --- semantic_models → ENTITY / JOIN / MEASURE / DIMENSION evidence ---
+        key_entities = _key_entities(semantic_models)
         for sm in semantic_models:
-            self._extract_semantic_model(sm, definitions)
+            self._extract_semantic_model(sm, definitions, key_entities)
 
         # --- metrics → MEASURE evidence ---
         agg_time_dimensions = _agg_time_dimensions(semantic_models)
@@ -430,7 +443,10 @@ class DbtConnector(ConnectorBase):
         return fq
 
     def _extract_semantic_model(
-        self, sm: dict[str, Any], definitions: list[DefinitionEvidence]
+        self,
+        sm: dict[str, Any],
+        definitions: list[DefinitionEvidence],
+        key_entities: dict[str, dict[str, set[str]]],
     ) -> None:
         """Emit definition evidence from one dbt semantic model block."""
         sm_name: str = sm.get("name", "")
@@ -464,28 +480,10 @@ class DbtConnector(ConnectorBase):
 
         # JOIN definitions (from foreign entities)
         for entity in entities:
-            etype = entity.get("type", "")
-            if etype not in _ENTITY_TYPE_RELATIONSHIP or etype in ("primary", "natural", "unique"):
-                continue
-            relationship = _ENTITY_TYPE_RELATIONSHIP[etype]
-            join_col = entity.get("expr") or entity.get("name", "")
-            join_spec = JoinSpec(
-                left=f"{sm_name}.{join_col}", right=join_col, relationship=relationship
-            )
-            fp = _definition_fingerprint(
-                {"entity": entity.get("name", ""), "entity_type": "join", "left": join_spec.left}
-            )
-            definitions.append(
-                DefinitionEvidence(
-                    source=self._source,
-                    entity=entity.get("name", ""),
-                    entity_type=DefinitionEntityType.JOIN,
-                    joins=[join_spec],
-                    native_ref=f"{unique_id}#{entity.get('name', '')}",
-                    acquisition_tier=AcquisitionTier.MODELING,
-                    source_fingerprint=fp,
+            if entity.get("type") == "foreign":
+                self._extract_entity_join(
+                    unique_id, node_relation, entity, key_entities, definitions
                 )
-            )
 
         # MEASURE definitions
         for measure in sm.get("measures", []):
@@ -553,6 +551,58 @@ class DbtConnector(ConnectorBase):
                     native_ref=f"{unique_id}#{d_name}",
                     acquisition_tier=AcquisitionTier.MODELING,
                     source_fingerprint=fp,
+                )
+            )
+
+    def _extract_entity_join(
+        self,
+        model_id: str,
+        relation: str,
+        entity: dict[str, Any],
+        key_entities: dict[str, dict[str, set[str]]],
+        definitions: list[DefinitionEvidence],
+    ) -> None:
+        """Emit one JOIN per relation that declares ``entity`` as a key.
+
+        MetricFlow joins semantic models on entities of the same name. An entity without a
+        usable counterpart still yields a JOIN, without a predicate, so ingest can report it.
+        """
+        name = str(entity.get("name", ""))
+        column = str(entity.get("expr") or name)
+        left = _short_name(relation)
+        targets: list[tuple[str, str]] = []
+        for target, exprs in key_entities.get(name, {}).items():
+            if target == relation:
+                continue
+            key = next(iter(exprs))
+            if len(exprs) == 1 and _COLUMN_NAME.fullmatch(key) and _COLUMN_NAME.fullmatch(column):
+                targets.append((target, key))
+        specs = [
+            (
+                [relation, target],
+                JoinSpec(
+                    left=left,
+                    right=_short_name(target),
+                    relationship=Relationship.MANY_TO_ONE,
+                    on=f"{left}.{column} = {_short_name(target)}.{key}",
+                ),
+            )
+            for target, key in targets
+        ] or [([relation], JoinSpec(left=left, right=name, relationship=Relationship.MANY_TO_ONE))]
+        for references, spec in specs:
+            definitions.append(
+                DefinitionEvidence(
+                    source=self._source,
+                    entity=name,
+                    entity_type=DefinitionEntityType.JOIN,
+                    column=column,
+                    references=references,
+                    joins=[spec],
+                    native_ref=f"{model_id}#{name}",
+                    acquisition_tier=AcquisitionTier.MODELING,
+                    source_fingerprint=_definition_fingerprint(
+                        {"entity": name, "entity_type": "join", "left": left, "on": spec.on}
+                    ),
                 )
             )
 

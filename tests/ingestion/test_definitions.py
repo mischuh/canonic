@@ -367,20 +367,55 @@ class TestJoins:
         ]
         assert built["proposal"].confidence == MODELING_REVIEW_CONFIDENCE
 
-    async def test_join_without_predicate_is_ignored(self) -> None:
-        """dbt joins state no predicate, they stay out of drafts as before."""
-        item = _definition(
+    @staticmethod
+    def _open_join() -> EvidenceItem:
+        return _definition(
             entity="customer",
             entity_type=DefinitionEntityType.JOIN,
+            column="customer_id",
+            references=["main.orders"],
             joins=[
-                JoinSpec(
-                    left="orders.customer", right="customer", relationship=Relationship.MANY_TO_ONE
-                )
+                JoinSpec(left="orders", right="customer", relationship=Relationship.MANY_TO_ONE)
             ],
         )
-        built, result = await _build(item)
+
+    async def test_join_without_predicate_is_reported(self) -> None:
+        built, result = await _build(self._open_join())
+
         assert built["content"]["joins"] == []
+        (skipped,) = result.skipped
+        assert "declare the join by hand" in skipped.reason
+
+    async def test_join_without_predicate_is_no_loss_when_a_foreign_key_covers_it(self) -> None:
+        fk = ForeignKey(
+            columns=["customer_id"],
+            references=ForeignKeyRef(relation="main.customers", columns=["customer_id"]),
+        )
+        evidence = [_relation_item(_schema("main.orders", _ORDERS, fks=[fk])), self._open_join()]
+        result = await ContextBuilder().build(evidence)
+
         assert result.skipped == []
+        assert [j["to"] for j in result.proposals[0].content["joins"]] == ["customers"]
+
+    @pytest.mark.parametrize(
+        ("modeled_target", "expected"), [(None, "customers"), ("main.clients", "clients")]
+    )
+    async def test_modeling_schema_keeps_live_foreign_keys(
+        self, modeled_target: str | None, expected: str
+    ) -> None:
+        def fk(relation: str) -> ForeignKey:
+            return ForeignKey(
+                columns=["customer_id"],
+                references=ForeignKeyRef(relation=relation, columns=["customer_id"]),
+            )
+
+        live = _relation_item(_schema("main.orders", _ORDERS, fks=[fk("main.customers")]))
+        modeled = _relation_item(
+            _schema("main.orders", _ORDERS, fks=[fk(modeled_target)] if modeled_target else [])
+        ).model_copy(update={"acquisition_tier": AcquisitionTier.MODELING})
+        result = await ContextBuilder().build([live, modeled])
+
+        assert [j["to"] for j in result.proposals[1].content["joins"]] == [expected]
 
 
 class TestIndex:

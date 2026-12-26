@@ -17,11 +17,13 @@ from typing import Any, Protocol
 from pydantic import BaseModel, ConfigDict
 
 from canonic.connectors.base import (
+    AcquisitionTier,
     ColumnInfo,
     ForeignKey,
     RelationSchema,
     UsageEvidence,
     UsageRole,
+    compute_fingerprint,
 )
 from canonic.ingestion.candidates import build_candidate_proposals
 from canonic.ingestion.definitions import DefinitionIndex, RelationDefinitions
@@ -114,6 +116,52 @@ def _assertion_slug(source: str, artifact: str) -> str:
     """Derive an assertion id from the connector source and artifact identifier."""
     combined = f"{source}_{artifact}"
     return re.sub(r"[^a-z0-9]+", "_", combined.lower()).strip("_")[:64]
+
+
+def _with_declared_foreign_keys(evidence: list[EvidenceItem]) -> list[EvidenceItem]:
+    """Add the foreign keys the live connection declares to modeling-tier schemas.
+
+    A modeling-tier schema wins over the introspected one, and a dbt model rarely repeats the
+    constraints of its table, so its draft would lose those joins. A key the model declares on
+    the same columns wins.
+    """
+    live: dict[tuple[str, str], list[ForeignKey]] = {}
+    for item in evidence:
+        if (
+            item.kind == EvidenceKind.RELATION_SCHEMA
+            and item.acquisition_tier == AcquisitionTier.LIVE
+        ):
+            schema = RelationSchema.model_validate(item.payload)
+            live[(schema.connection, schema.relation.split(".")[-1])] = schema.foreign_keys
+
+    result: list[EvidenceItem] = []
+    for item in evidence:
+        if (
+            item.kind == EvidenceKind.RELATION_SCHEMA
+            and item.acquisition_tier == AcquisitionTier.MODELING
+        ):
+            schema = RelationSchema.model_validate(item.payload)
+            columns = {c.name for c in schema.columns}
+            declared = {frozenset(fk.columns) for fk in schema.foreign_keys}
+            missing = [
+                fk
+                for fk in live.get((schema.connection, schema.relation.split(".")[-1]), [])
+                if columns.issuperset(fk.columns) and frozenset(fk.columns) not in declared
+            ]
+            if missing:
+                foreign_keys = [*schema.foreign_keys, *missing]
+                fingerprint = compute_fingerprint(schema.columns, schema.primary_key, foreign_keys)
+                schema = schema.model_copy(
+                    update={"foreign_keys": foreign_keys, "source_fingerprint": fingerprint}
+                )
+                item = item.model_copy(
+                    update={
+                        "payload": schema.model_dump(mode="json"),
+                        "source_fingerprint": fingerprint,
+                    }
+                )
+        result.append(item)
+    return result
 
 
 class SkippedEvidence(BaseModel):
@@ -284,6 +332,7 @@ class ContextBuilder:
         task expansion) — no ordering dependency on another relation's own drafted grain,
         since only its declared columns are needed, not its resolved grain.
         """
+        evidence = _with_declared_foreign_keys(evidence)
         all_relations: dict[str, RelationSchema] = {}
         definitions = DefinitionIndex()
         for item in evidence:
